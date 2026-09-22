@@ -13,17 +13,16 @@
 // ou renderizam via JS — nesses casos retorna preco=null.
 // ============================================================
 
-const USER_AGENTS = [
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
-];
+import { fetchPublicHtml } from "@/lib/safe-fetch";
 
 // Parse robusto: "1.299,90" (BR), "1,299.90" (US), "49.90", número.
 export function parsePreco(v: unknown): number | null {
   if (v == null) return null;
   if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : null;
 
-  let s = String(v).trim().replace(/[^\d.,]/g, "");
+  const raw = String(v).trim();
+  if (!/^\s*(?:R\$|BRL|US\$|USD)?\s*\d[\d.,\s]*\s*$/i.test(raw)) return null;
+  let s = raw.replace(/[^\d.,]/g, "");
   if (!s) return null;
 
   const lastComma = s.lastIndexOf(",");
@@ -36,6 +35,11 @@ export function parsePreco(v: unknown): number | null {
   } else if (lastComma > -1) {
     const casas = s.length - lastComma - 1;
     s = casas === 2 ? s.replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastDot > -1) {
+    const casas = s.length - lastDot - 1;
+    const pontos = (s.match(/\./g) ?? []).length;
+    if (pontos > 1 || casas === 3) s = s.replace(/\./g, "");
+    else if (casas !== 2) return null;
   }
 
   const n = parseFloat(s);
@@ -56,15 +60,19 @@ export function extrairPrecosJsonLd(html: string): { preco: number | null; refer
       const obj = item as Record<string, unknown>;
       if (Array.isArray(obj["@graph"])) fila.push(...(obj["@graph"] as unknown[]));
 
+      const tipos = Array.isArray(obj["@type"]) ? obj["@type"] : [obj["@type"]];
+      if (!tipos.includes("Product")) continue;
       const offers = obj.offers;
       if (!offers) continue;
       const offerArr = Array.isArray(offers) ? offers : [offers];
       for (const off of offerArr) {
         if (!off || typeof off !== "object") continue;
         const o = off as Record<string, unknown>;
+        const moeda = String(o.priceCurrency ?? "BRL").toUpperCase();
+        const disponibilidade = String(o.availability ?? "").toLowerCase();
+        if (moeda !== "BRL" || disponibilidade.includes("outofstock") || disponibilidade.includes("discontinued")) continue;
         const preco = parsePreco(o.price ?? o.lowPrice);
-        const high = parsePreco(o.highPrice);
-        if (preco) return { preco, referencia: high && high > preco ? high : null };
+        if (preco) return { preco, referencia: null };
       }
     }
   }
@@ -78,6 +86,8 @@ export function extrairPrecosMeta(html: string): { preco: number | null; referen
       ?? html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
     return m?.[1] ?? null;
   };
+  const moeda = (get("product:price:currency") ?? get("og:price:currency") ?? "BRL").toUpperCase();
+  if (moeda !== "BRL") return { preco: null, referencia: null };
   const preco = parsePreco(get("product:price:amount") ?? get("og:price:amount") ?? get("og:product:price:amount"));
   const referencia = parsePreco(get("product:original_price:amount"));
   return { preco, referencia: referencia && preco && referencia > preco ? referencia : null };
@@ -92,20 +102,7 @@ export interface PrecoExtraido {
 // Baixa a página e extrai preço. Tolerante a falhas (retorna nulls).
 export async function extrairPrecoDeUrl(url: string, timeoutMs = 9000): Promise<PrecoExtraido> {
   try {
-    const userAgent = USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": userAgent,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!res.ok) return { preco: null, preco_referencia: null, encontrouPagina: false };
-
-    const html = await res.text();
+    const { html } = await fetchPublicHtml(url, { timeoutMs, maxBytes: 2_000_000 });
     const json = extrairPrecosJsonLd(html);
     const meta = extrairPrecosMeta(html);
     return {

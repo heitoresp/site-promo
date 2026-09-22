@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   // 1. Vencidas por data (expira_em no passado)
   const { data: vencidas } = await supabase
     .from("promos")
-    .update({ ativo: false, arquivada_em: agora })
+    .update({ ativo: false, status: "rejeitado", arquivada_em: agora })
     .eq("ativo", true)
     .not("expira_em", "is", null)
     .lt("expira_em", agora)
@@ -31,11 +31,14 @@ export async function GET(req: NextRequest) {
   // 2. Velhas sem engajamento
   const { data: velhas } = await supabase
     .from("promos")
-    .update({ ativo: false, arquivada_em: agora })
+    .update({ ativo: false, status: "rejeitado", arquivada_em: agora })
     .eq("ativo", true)
     .lt("criado_em", limiteVelha)
     .lte("cliques", CLIQUES_MIN)
     .select("id");
+
+  const { error: rateLimitError } = await supabase.rpc("limpar_rate_limits");
+  if (rateLimitError) console.error("[cron/limpar:rate-limits]", rateLimitError.code);
 
   const totalVencidas = vencidas?.length ?? 0;
   const totalVelhas = velhas?.length ?? 0;

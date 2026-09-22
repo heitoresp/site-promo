@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PromoCard } from "./PromoCard";
 import { EngajamentoProvider } from "./EngajamentoProvider";
@@ -13,43 +14,40 @@ interface PromoFeedRealtimeProps {
 }
 
 export function PromoFeedRealtime({ promosIniciais, categoria }: PromoFeedRealtimeProps) {
-  const [promos, setPromos] = useState<Promo[]>(promosIniciais);
-  const [novaPromo, setNovaPromo] = useState<Promo | null>(null);
+  const router = useRouter();
+  const [novaPromo, setNovaPromo] = useState(false);
 
   // Sincroniza quando o filtro de categoria muda (navegação client-side)
   useEffect(() => {
-    setPromos(promosIniciais);
-    setNovaPromo(null);
+    setNovaPromo(false);
   }, [promosIniciais]);
 
   useEffect(() => {
     const supabase = createClient();
 
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("promos-realtime")
       .on(
         "postgres_changes",
         {
-          event: "INSERT",
+          event: "*",
           schema: "public",
           table: "promos",
-          filter: "ativo=eq.true",
         },
-        (payload) => {
-          const nova = payload.new as Promo;
-          // Só adiciona se for da categoria atual (ou se não houver filtro)
-          if (!categoria || nova.categoria === categoria) {
-            setNovaPromo(nova);
-            setPromos((prev) => [nova, ...prev]);
-          }
+        () => {
+          setNovaPromo(true);
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => router.refresh(), 250);
         }
       )
       .subscribe();
 
     return () => {
+      if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [categoria]);
+  }, [categoria, router]);
 
   return (
     <div>
@@ -58,7 +56,7 @@ export function PromoFeedRealtime({ promosIniciais, categoria }: PromoFeedRealti
         <div
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl bg-brand-600 text-white text-sm font-semibold shadow-glow-orange animate-slide-up cursor-pointer"
           onClick={() => {
-            setNovaPromo(null);
+            setNovaPromo(false);
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         >
@@ -70,13 +68,13 @@ export function PromoFeedRealtime({ promosIniciais, categoria }: PromoFeedRealti
       {/* Grid de promos — Provider faz 1 fetch de engajamento em lote */}
       <EngajamentoProvider>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {promos.map((promo) => (
+          {promosIniciais.map((promo) => (
             <PromoCard key={promo.id} promo={promo} />
           ))}
         </div>
       </EngajamentoProvider>
 
-      {promos.length === 0 && (
+      {promosIniciais.length === 0 && (
         <div className="text-center py-24 text-gray-500">
           <p className="text-5xl mb-4">🔍</p>
           <p className="text-lg font-medium text-gray-400">Nenhuma promo encontrada</p>

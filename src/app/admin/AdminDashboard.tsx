@@ -25,6 +25,8 @@ interface Props {
   stats: { total: number; ativas: number; bot: number; cliques: number };
   perfis: PerfilAdmin[];
   catalogoBadges: Badge[];
+  abaInicial: "promos" | "pendentes" | "usuarios";
+  paginas: Record<"promos" | "pendentes" | "usuarios", { atual: number; total: number }>;
 }
 
 const FORM_VAZIO: CreatePromoPayload = {
@@ -41,12 +43,12 @@ const FORM_VAZIO: CreatePromoPayload = {
   origem:         "manual",
 };
 
-export function AdminDashboard({ user, promos: promosIniciais, pendentes: pendentesIniciais, categorias, lojas, stats, perfis: perfisIniciais, catalogoBadges }: Props) {
+export function AdminDashboard({ user, promos: promosIniciais, pendentes: pendentesIniciais, categorias, lojas, stats, perfis: perfisIniciais, catalogoBadges, abaInicial, paginas }: Props) {
   const router   = useRouter();
   const [promos, setPromos]       = useState(promosIniciais);
   const [pendentes, setPendentes] = useState(pendentesIniciais);
   const [perfis, setPerfis]       = useState(perfisIniciais);
-  const [aba, setAba]             = useState<"promos" | "pendentes" | "usuarios">("promos");
+  const [aba, setAba]             = useState<"promos" | "pendentes" | "usuarios">(abaInicial);
   const [form, setForm]     = useState<CreatePromoPayload>(FORM_VAZIO);
   const [loading, setLoading] = useState(false);
   const [erro, setErro]       = useState("");
@@ -596,6 +598,16 @@ export function AdminDashboard({ user, promos: promosIniciais, pendentes: penden
         </>
         )}
       </main>
+
+      {paginas[aba].total > 1 && (
+        <nav aria-label="Paginação do painel" className="max-w-7xl mx-auto px-4 pb-8 flex justify-center items-center gap-3">
+          <button disabled={paginas[aba].atual <= 1} onClick={() => router.push(`/admin?aba=${aba}&${aba}_page=${paginas[aba].atual - 1}`)}
+            className="px-4 py-2 rounded-xl border border-white/10 text-sm disabled:opacity-40">Anterior</button>
+          <span className="text-sm text-gray-400">Página {paginas[aba].atual} de {paginas[aba].total}</span>
+          <button disabled={paginas[aba].atual >= paginas[aba].total} onClick={() => router.push(`/admin?aba=${aba}&${aba}_page=${paginas[aba].atual + 1}`)}
+            className="px-4 py-2 rounded-xl border border-white/10 text-sm disabled:opacity-40">Próxima</button>
+        </nav>
+      )}
 
       {/* Modal de edição */}
       {editModal && editPromo && (

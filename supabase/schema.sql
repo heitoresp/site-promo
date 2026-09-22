@@ -3,14 +3,13 @@
 -- ============================================================
 
 -- Extensões necessárias
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pg_trgm"; -- busca fuzzy
 
 -- ============================================================
 -- TABELA: promos
 -- ============================================================
 CREATE TABLE IF NOT EXISTS promos (
-  id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 
   -- Conteúdo
   titulo          TEXT NOT NULL,
@@ -40,9 +39,13 @@ CREATE TABLE IF NOT EXISTS promos (
   criado_em       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   atualizado_em   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   ativo           BOOLEAN NOT NULL DEFAULT TRUE,
+  status          TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'pendente', 'rejeitado')),
+  enviado_por     UUID REFERENCES auth.users(id) ON DELETE SET NULL,
 
   -- Engajamento
   cliques         BIGINT NOT NULL DEFAULT 0
+  ,temperatura    INTEGER NOT NULL DEFAULT 0
+  ,denuncias      INTEGER NOT NULL DEFAULT 0
 );
 
 -- ============================================================
@@ -131,7 +134,7 @@ ALTER TABLE lojas      ENABLE ROW LEVEL SECURITY;
 -- Leitura pública: qualquer um pode ler promos ativas
 CREATE POLICY "promos_leitura_publica"
   ON promos FOR SELECT
-  USING (ativo = TRUE AND (expira_em IS NULL OR expira_em > NOW()));
+  USING (ativo = TRUE AND status = 'ativo' AND (expira_em IS NULL OR expira_em > NOW()));
 
 -- Lookup tables: leitura pública irrestrita
 CREATE POLICY "categorias_leitura_publica" ON categorias FOR SELECT USING (TRUE);

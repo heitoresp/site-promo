@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Mail, Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -16,9 +16,30 @@ export function LoginModal({ onClose }: LoginModalProps) {
   const [loading, setLoading]   = useState(false);
   const [erro, setErro]         = useState("");
   const [mounted, setMounted]   = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   // Monta o portal apenas no cliente (evita hydration mismatch)
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    setMounted(true);
+    const anterior = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = setTimeout(() => dialogRef.current?.querySelector<HTMLElement>("button, input")?.focus(), 0);
+    function teclado(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      const itens = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')];
+      if (!itens.length) return;
+      const primeiro = itens[0], ultimo = itens[itens.length - 1];
+      if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
+      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+    }
+    document.addEventListener("keydown", teclado);
+    return () => {
+      clearTimeout(timer); document.removeEventListener("keydown", teclado);
+      document.body.style.overflow = overflow; anterior?.focus();
+    };
+  }, [onClose]);
 
   async function handleGoogle() {
     setLoading(true);
@@ -51,12 +72,17 @@ export function LoginModal({ onClose }: LoginModalProps) {
 
       {/* Card */}
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="login-title"
         className="relative z-10 w-full max-w-sm glass-card p-6 flex flex-col gap-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fechar */}
         <button
           onClick={onClose}
+          aria-label="Fechar janela de login"
           className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 transition-colors"
         >
           <X size={18} />
@@ -65,7 +91,7 @@ export function LoginModal({ onClose }: LoginModalProps) {
         {/* Cabeçalho */}
         <div className="text-center">
           <p className="text-2xl mb-1">⚡</p>
-          <h2 className="text-lg font-bold text-white">Entrar no ApenasPromo</h2>
+          <h2 id="login-title" className="text-lg font-bold text-white">Entrar no ApenasPromo</h2>
           <p className="text-xs text-gray-500 mt-1">
             Comente e reporte promos expiradas
           </p>
@@ -116,11 +142,12 @@ export function LoginModal({ onClose }: LoginModalProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu@email.com"
+                  aria-label="Seu endereço de email"
                   required
                   className="search-input pl-9"
                 />
               </div>
-              {erro && <p className="text-xs text-red-400">{erro}</p>}
+              {erro && <p role="alert" className="text-xs text-red-400">{erro}</p>}
               <button
                 type="submit"
                 disabled={loading || !email}

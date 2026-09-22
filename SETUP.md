@@ -2,7 +2,7 @@
 
 ## Pré-requisitos
 
-- Node.js 18+ instalado
+- Node.js 22+ instalado
 - Conta no [Supabase](https://supabase.com) (grátis)
 - Conta na [Vercel](https://vercel.com) (grátis)
 - Repositório no GitHub
@@ -16,10 +16,13 @@
 2. Escolha uma senha forte para o banco (guarde!)
 3. Aguarde o projeto subir (~2 min)
 
-### 1.2 Rodar o schema
+### 1.2 Rodar o schema e as migrations
 1. No painel do Supabase, vá em **SQL Editor**
-2. Cole o conteúdo de `supabase/schema.sql`
-3. Clique **Run**
+2. Em um banco novo, rode `supabase/schema.sql`
+3. Depois rode todos os arquivos de `supabase/migrations` em ordem numérica
+4. Em um banco existente, aplique apenas as migrations ainda não registradas. Não reaplique manualmente arquivos antigos.
+
+O CI recria esse banco em memória e falha se o schema ou qualquer migration deixar de funcionar.
 
 ### 1.3 Habilitar Realtime
 No SQL Editor, rode:
@@ -60,6 +63,12 @@ openssl rand -base64 32
 
 # Rode em desenvolvimento
 npm run dev
+```
+
+Antes de publicar, execute a mesma validação usada pelo CI:
+
+```bash
+npm run check
 ```
 
 Acesse [http://localhost:3000](http://localhost:3000) 🎉
@@ -104,6 +113,9 @@ curl "http://localhost:3000/api/promos?categoria=eletronicos&limite=10"
    - `API_SECRET`
    - `NEXT_PUBLIC_APP_URL` → URL da Vercel (ex: `https://seu-site.vercel.app`)
    - `NEXT_PUBLIC_APP_NAME` → Nome do site (ex: `PromoHot`)
+   - `CRON_SECRET`
+   - `ADMIN_EMAILS`
+   - Variáveis de afiliados que você realmente usa (veja `.env.example`)
 5. Clique **Deploy**
 
 ### Após o deploy:

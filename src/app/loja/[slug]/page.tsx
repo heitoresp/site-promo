@@ -5,9 +5,11 @@ import { Header } from "@/components/Header";
 import { PromoFeedRealtime } from "@/components/PromoFeedRealtime";
 import { CAMPOS_CARD } from "@/lib/promo-campos";
 import type { Loja, Promo } from "@/types/promo";
+import { Pagination } from "@/components/Pagination";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ pagina?: string }>;
 }
 
 async function getLoja(slug: string): Promise<Loja | null> {
@@ -32,25 +34,29 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function LojaPage({ params }: PageProps) {
+export default async function LojaPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const pagina = Math.max(1, Number((await searchParams)?.pagina ?? 1) || 1);
+  const inicio = (pagina - 1) * 24;
   const supabase = createServiceRoleClient();
 
   const [lojaData, promosData] = await Promise.all([
     getLoja(slug),
     supabase
       .from("promos")
-      .select(CAMPOS_CARD)
+      .select(CAMPOS_CARD, { count: "exact" })
       .eq("ativo", true)
+      .eq("status", "ativo")
       .eq("loja", slug)
       .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
       .order("criado_em", { ascending: false })
-      .limit(40),
+      .range(inicio, inicio + 23),
   ]);
 
   if (!lojaData) notFound();
 
   const promos = (promosData.data ?? []) as Promo[];
+  const total = promosData.count ?? 0;
 
   return (
     <div className="min-h-screen">
@@ -66,12 +72,13 @@ export default async function LojaPage({ params }: PageProps) {
           <div>
             <h1 className="text-2xl font-extrabold text-white">{lojaData.nome}</h1>
             <p className="text-sm text-gray-500">
-              {promos.length} promoção{promos.length !== 1 ? "ões" : ""} ativa{promos.length !== 1 ? "s" : ""}
+              {total} {total === 1 ? "promoção ativa" : "promoções ativas"}
             </p>
           </div>
         </div>
 
         <PromoFeedRealtime promosIniciais={promos} />
+        <Pagination atual={pagina} total={Math.max(1, Math.ceil(total / 24))} />
       </main>
     </div>
   );

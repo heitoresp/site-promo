@@ -29,6 +29,20 @@ function normalizar(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+const SLUGS: Record<string, string> = {
+  amazon: "amazon", mercadolivre: "mercado-livre", shopee: "shopee",
+  magalu: "magalu", magazineluiza: "magalu", americanas: "americanas",
+  casasbahia: "casas-bahia", aliexpress: "aliexpress", kabum: "kabum",
+  ponto: "ponto", pontofrio: "ponto", netshoes: "netshoes", carrefour: "carrefour",
+};
+
+export function slugDaLoja(valor: string | null | undefined): string {
+  if (!valor) return "outros";
+  let chave = normalizar(valor);
+  try { chave = normalizar(new URL(valor).hostname.replace(/^www\./, "").split(".")[0]); } catch { /* nome informado */ }
+  return SLUGS[chave] ?? "outros";
+}
+
 // Retorna a cor da loja, ou null se não conhecida (cai no estilo padrão)
 export function corDaLoja(loja: string | null | undefined): string | null {
   if (!loja) return null;

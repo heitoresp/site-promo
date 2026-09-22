@@ -7,9 +7,11 @@ import { CategoriaNav } from "@/components/CategoriaNav";
 import { Suspense } from "react";
 import { CAMPOS_CARD } from "@/lib/promo-campos";
 import type { Categoria, Promo } from "@/types/promo";
+import { Pagination } from "@/components/Pagination";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ pagina?: string }>;
 }
 
 async function getCategoria(slug: string): Promise<Categoria | null> {
@@ -34,26 +36,30 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function CategoriaPage({ params }: PageProps) {
+export default async function CategoriaPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const pagina = Math.max(1, Number((await searchParams)?.pagina ?? 1) || 1);
+  const inicio = (pagina - 1) * 24;
   const supabase = createServiceRoleClient();
 
   const [categoriaData, promosData, categoriasData] = await Promise.all([
     getCategoria(slug),
     supabase
       .from("promos")
-      .select(CAMPOS_CARD)
+      .select(CAMPOS_CARD, { count: "exact" })
       .eq("ativo", true)
+      .eq("status", "ativo")
       .eq("categoria", slug)
       .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
       .order("criado_em", { ascending: false })
-      .limit(40),
+      .range(inicio, inicio + 23),
     supabase.from("categorias").select("*").order("ordem"),
   ]);
 
   if (!categoriaData) notFound();
 
   const promos = (promosData.data ?? []) as Promo[];
+  const total = promosData.count ?? 0;
   const categorias = (categoriasData.data ?? []) as Categoria[];
 
   return (
@@ -65,7 +71,7 @@ export default async function CategoriaPage({ params }: PageProps) {
             {categoriaData.icone} {categoriaData.nome}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            {promos.length} promoção{promos.length !== 1 ? "ões" : ""} ativa{promos.length !== 1 ? "s" : ""}
+            {total} {total === 1 ? "promoção ativa" : "promoções ativas"}
           </p>
         </div>
 
@@ -74,6 +80,7 @@ export default async function CategoriaPage({ params }: PageProps) {
         </Suspense>
 
         <PromoFeedRealtime promosIniciais={promos} />
+        <Pagination atual={pagina} total={Math.max(1, Math.ceil(total / 24))} />
       </main>
     </div>
   );

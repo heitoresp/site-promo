@@ -30,7 +30,6 @@ export async function GET(
     .eq("user_id", id);
 
   const badges: Badge[] = (ub ?? [])
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     .map((row: any) => row.badges && {
       ...row.badges,
       concedido_em: row.concedido_em,
@@ -45,6 +44,7 @@ export async function GET(
     .eq("enviado_por", id)
     .eq("status", "ativo")
     .eq("ativo", true)
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .order("criado_em", { ascending: false })
     .limit(30);
 

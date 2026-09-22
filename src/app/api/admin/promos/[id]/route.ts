@@ -1,24 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
-
-// Verifica se o usuário está autenticado como admin
-async function getAuthenticatedUser() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  return user;
-}
+import { createServiceRoleClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin";
+import { uuid } from "@/lib/validation";
+import { z } from "zod";
 
 // DELETE /api/admin/promos/[id] — deleta uma promo
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ erro: "Não autorizado." }, { status: 401 });
-  }
-
-  const { id } = await params;
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ erro: "ID inválido." }, { status: 400 });
+  const id = parsedId.data;
   const supabase = createServiceRoleClient();
   const { error } = await supabase.from("promos").delete().eq("id", id);
 
@@ -34,18 +29,18 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const user = await getAuthenticatedUser();
-  if (!user) {
-    return NextResponse.json({ erro: "Não autorizado." }, { status: 401 });
-  }
-
-  const { id } = await params;
-  const body = await request.json();
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ erro: "ID inválido." }, { status: 400 });
+  const id = parsedId.data;
+  const parsedBody = z.object({ ativo: z.boolean() }).safeParse(await request.json().catch(() => null));
+  if (!parsedBody.success) return NextResponse.json({ erro: "Campo ativo inválido." }, { status: 400 });
   const supabase = createServiceRoleClient();
 
   const { data, error } = await supabase
     .from("promos")
-    .update({ ativo: body.ativo })
+    .update({ ativo: parsedBody.data.ativo, status: parsedBody.data.ativo ? "ativo" : "rejeitado" })
     .eq("id", id)
     .select()
     .single();

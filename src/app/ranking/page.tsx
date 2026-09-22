@@ -10,6 +10,8 @@ import { RankingTabs } from "@/components/RankingTabs";
 import { Footer } from "@/components/Footer";
 import type { Metadata } from "next";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Ranking de Promos & Top Caçadores",
   description:
@@ -23,6 +25,7 @@ async function getRanking(): Promise<Promo[]> {
     .from("promos")
     .select("*")
     .eq("ativo", true)
+    .eq("status", "ativo")
     .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .not("temperatura", "is", null)
     .order("temperatura", { ascending: false })

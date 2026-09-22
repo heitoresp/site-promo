@@ -1,29 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin";
+import { uuid } from "@/lib/validation";
+import { z } from "zod";
 
-function isAdmin(email: string | undefined): boolean {
-  if (!email) return false;
-  const admins = (process.env.ADMIN_EMAILS ?? "")
-    .split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-  return admins.includes(email.toLowerCase());
-}
+const badgeSlug = z.string().trim().min(1).max(60).regex(/^[a-z0-9-]+$/);
 
 // POST /api/admin/usuarios/[id]/badges   { badge_slug }  → concede
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params;
-
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!isAdmin(user?.email)) {
-    return NextResponse.json({ error: "Não autorizado" }, { status: 403 });
-  }
-
-  const body = await req.json().catch(() => null);
-  const slug = String(body?.badge_slug ?? "").trim();
-  if (!slug) return NextResponse.json({ error: "badge_slug obrigatório" }, { status: 400 });
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  const id = parsedId.data;
+  const parsed = z.object({ badge_slug: badgeSlug }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "badge_slug inválido" }, { status: 400 });
+  const slug = parsed.data.badge_slug;
 
   const service = createServiceRoleClient();
   const { error } = await service
@@ -39,16 +34,14 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params;
-
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!isAdmin(user?.email)) {
-    return NextResponse.json({ error: "Não autorizado" }, { status: 403 });
-  }
-
-  const slug = req.nextUrl.searchParams.get("slug")?.trim();
-  if (!slug) return NextResponse.json({ error: "slug obrigatório" }, { status: 400 });
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  const id = parsedId.data;
+  const parsedSlug = badgeSlug.safeParse(req.nextUrl.searchParams.get("slug"));
+  if (!parsedSlug.success) return NextResponse.json({ error: "slug inválido" }, { status: 400 });
+  const slug = parsedSlug.data;
 
   const service = createServiceRoleClient();
   const { error } = await service

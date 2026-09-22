@@ -43,7 +43,10 @@ export function FavoritarButton({ promoId, variant = "overlay" }: FavoritarButto
     setFavoritado(!anterior); // otimista
     setLoading(true);
     try {
-      const res = await fetch(`/api/promos/${promoId}/favoritar`, { method: "POST" });
+      const res = await fetch(`/api/promos/${promoId}/favoritar`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ salvo: !anterior }),
+      });
       if (!res.ok) throw new Error();
       const d = await res.json();
       setFavoritado(!!d.favoritado);

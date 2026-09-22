@@ -41,8 +41,7 @@ async function getPerfil(id: string): Promise<PerfilData | null> {
     .eq("user_id", id);
 
   const badges: Badge[] = (ub ?? [])
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    .map((row: any) => row.badges && { ...row.badges, concedido_em: row.concedido_em })
+    .map((row) => row.badges && { ...row.badges, concedido_em: row.concedido_em })
     .filter(Boolean)
     .sort((a: Badge, b: Badge) => a.ordem - b.ordem);
 
@@ -52,6 +51,7 @@ async function getPerfil(id: string): Promise<PerfilData | null> {
     .eq("enviado_por", id)
     .eq("status", "ativo")
     .eq("ativo", true)
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .order("criado_em", { ascending: false })
     .limit(30);
 
@@ -65,6 +65,7 @@ async function getPerfil(id: string): Promise<PerfilData | null> {
 
   return {
     ...perfil,
+    xp_total: perfil.xp_total ?? 0,
     badges,
     stats: {
       promos_aprovadas: promos.length,

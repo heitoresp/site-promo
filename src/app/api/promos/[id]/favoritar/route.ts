@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { uuid } from "@/lib/validation";
+import { z } from "zod";
 
 // GET /api/promos/[id]/favoritar — o usuário logado salvou esta promo?
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: promoId } = await params;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ favoritado: false }, { status: 400 });
+  const promoId = parsedId.data;
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -24,10 +28,12 @@ export async function GET(
 
 // POST /api/promos/[id]/favoritar — alterna (salva / remove)
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: promoId } = await params;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  const promoId = parsedId.data;
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -35,30 +41,15 @@ export async function POST(
     return NextResponse.json({ error: "Faça login para salvar promos" }, { status: 401 });
   }
 
-  const service = createServiceRoleClient();
-
-  const { data: existente } = await service
-    .from("favoritos")
-    .select("promo_id")
-    .eq("promo_id", promoId)
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (existente) {
-    await service
-      .from("favoritos")
-      .delete()
-      .eq("promo_id", promoId)
-      .eq("user_id", user.id);
-    return NextResponse.json({ favoritado: false });
-  }
-
-  const { error } = await service
-    .from("favoritos")
-    .insert({ promo_id: promoId, user_id: user.id });
+  const parsed = z.object({ salvo: z.boolean() }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+  const { data, error } = await createServiceRoleClient().rpc("definir_favorito", {
+    p_user: user.id, p_promo: promoId, p_salvo: parsed.data.salvo,
+  });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[favoritar]", error.code);
+    return NextResponse.json({ error: "Não foi possível atualizar a promoção salva" }, { status: 500 });
   }
-  return NextResponse.json({ favoritado: true });
+  return NextResponse.json({ favoritado: !!data });
 }

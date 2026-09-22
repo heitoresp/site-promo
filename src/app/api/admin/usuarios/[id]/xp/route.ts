@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
-
-function isAdmin(email: string | undefined): boolean {
-  if (!email) return false;
-  const admins = (process.env.ADMIN_EMAILS ?? "")
-    .split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-  return admins.includes(email.toLowerCase());
-}
+import { createServiceRoleClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/admin";
+import { uuid } from "@/lib/validation";
+import { z } from "zod";
 
 // PATCH /api/admin/usuarios/[id]/xp  { xp_bonus: number }
 // Ajusta o bônus de XP manual do admin (xp_total = xp + xp_bonus).
@@ -14,19 +10,16 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params;
-
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!isAdmin(user?.email)) {
-    return NextResponse.json({ error: "Não autorizado" }, { status: 403 });
-  }
-
-  const body = await req.json().catch(() => null);
-  const bonus = Number(body?.xp_bonus);
-  if (!Number.isFinite(bonus)) {
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  const id = parsedId.data;
+  const parsed = z.object({ xp_bonus: z.number().int().min(-1_000_000).max(1_000_000) }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
     return NextResponse.json({ error: "xp_bonus inválido" }, { status: 400 });
   }
+  const bonus = parsed.data.xp_bonus;
 
   const service = createServiceRoleClient();
   const { data, error } = await service

@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -15,6 +14,7 @@ import { labelTemperatura } from "@/lib/temperatura";
 import { corDaLoja } from "@/lib/lojas";
 import { VotoBar } from "./VotoBar";
 import { FavoritarButton } from "./FavoritarButton";
+import { PromoImage } from "./PromoImage";
 
 interface PromoCardProps {
   promo: Promo;
@@ -22,27 +22,12 @@ interface PromoCardProps {
 
 export function PromoCard({ promo }: PromoCardProps) {
   const [copiado, setCopiado]   = useState(false);
-  const [loading, setLoading]   = useState(false);
   // Temperatura reativa: atualiza ao vivo quando o usuário vota
   const [temperatura, setTemperatura] = useState<number | null>(promo.temperatura ?? null);
   const nova      = isNova(promo.criado_em);
   const expirando = isExpirando(promo.expira_em);
   const isHot     = promo.is_hot || promo.cliques > 50;
   const temp      = labelTemperatura(temperatura);
-
-  async function handlePegarPromo(e: React.MouseEvent) {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/promos/${promo.id}/click`, { method: "PATCH" });
-      const { link } = await res.json();
-      window.open(link, "_blank", "noopener,noreferrer");
-    } catch {
-      window.open(promo.link_afiliado, "_blank", "noopener,noreferrer");
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function copiarCupom() {
     if (!promo.cupom) return;
@@ -51,7 +36,6 @@ export function PromoCard({ promo }: PromoCardProps) {
     setTimeout(() => setCopiado(false), 2000);
   }
 
-  const imagemFallback = `https://placehold.co/400x300/16161f/f97316?text=${encodeURIComponent(promo.loja)}`;
   const corLoja = corDaLoja(promo.loja);
 
   return (
@@ -59,16 +43,9 @@ export function PromoCard({ promo }: PromoCardProps) {
       {/* Badges no topo da imagem */}
       <div className="relative">
         <Link href={`/promo/${promo.id}`} className="block aspect-[4/3] overflow-hidden bg-black/30">
-          <Image
-            src={promo.imagem_url ?? imagemFallback}
-            alt={promo.titulo}
-            fill
+          <PromoImage src={promo.imagem_url} alt={promo.titulo} loja={promo.loja}
             className="object-cover transition-transform duration-500 group-hover:scale-105"
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = imagemFallback;
-            }}
-          />
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw" />
           {/* Overlay sutil */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
         </Link>
@@ -201,20 +178,10 @@ export function PromoCard({ promo }: PromoCardProps) {
         <VotoBar promoId={promo.id} compact onTemperatura={setTemperatura} />
 
         {/* CTA */}
-        <button
-          onClick={handlePegarPromo}
-          disabled={loading}
-          className="btn-promo"
-        >
-          {loading ? (
-            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <>
-              <ExternalLink size={15} />
-              Pegar Promo
-            </>
-          )}
-        </button>
+        <a href={`/api/promos/${promo.id}/click`} target="_blank" rel="noopener noreferrer" className="btn-promo">
+          <ExternalLink size={15} />
+          Pegar Promo
+        </a>
       </div>
     </article>
   );

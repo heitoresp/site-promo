@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/server";
-import type { CreatePromoPayload } from "@/types/promo";
 import { calcularTemperatura } from "@/lib/temperatura";
 import { CAMPOS_PUBLICOS } from "@/lib/promo-campos";
+import { createPromoInput, pagination } from "@/lib/validation";
+import { timingSafeEqual } from "node:crypto";
+import { slugDaLoja } from "@/lib/lojas";
+import { transformarLinkAfiliado } from "@/lib/afiliados";
 
 // ============================================================
 // Helpers
@@ -10,7 +13,9 @@ import { CAMPOS_PUBLICOS } from "@/lib/promo-campos";
 function autenticar(request: NextRequest): boolean {
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.replace(/^Bearer\s+/i, "").trim();
-  return token === process.env.API_SECRET;
+  const secret = process.env.API_SECRET;
+  if (!secret || !token || token.length !== secret.length) return false;
+  return timingSafeEqual(Buffer.from(token), Buffer.from(secret));
 }
 
 function erroJSON(mensagem: string, status: number) {
@@ -106,14 +111,15 @@ export async function GET(request: NextRequest) {
   const loja      = searchParams.get("loja");
   const busca     = searchParams.get("busca");
   const hot       = searchParams.get("hot") === "true";
-  const limite    = Math.min(parseInt(searchParams.get("limite") ?? "20"), 100);
-  const pagina    = Math.max(parseInt(searchParams.get("pagina") ?? "1"), 1);
-  const offset    = (pagina - 1) * limite;
+  const paginacao = pagination(searchParams);
+  if (!paginacao) return erroJSON("Paginação inválida.", 400);
+  const { limite, pagina, offset } = paginacao;
 
   let query = supabase
     .from("promos")
     .select(CAMPOS_PUBLICOS, { count: "exact" })
     .eq("ativo", true)
+    .eq("status", "ativo")
     .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .order("criado_em", { ascending: false })
     .range(offset, offset + limite - 1);
@@ -122,10 +128,7 @@ export async function GET(request: NextRequest) {
   if (loja)      query = query.eq("loja", loja);
 
   if (busca) {
-    query = query.textSearch("titulo", busca, {
-      type: "websearch",
-      config: "portuguese",
-    });
+    query = query.ilike("titulo", `%${busca.slice(0, 100)}%`);
   }
 
   if (hot) {
@@ -159,25 +162,17 @@ export async function POST(request: NextRequest) {
     return erroJSON("Não autorizado.", 401);
   }
 
-  let body: CreatePromoPayload;
-  try {
-    body = await request.json();
-  } catch {
-    return erroJSON("JSON inválido.", 400);
-  }
-
-  // Validação mínima
-  if (!body.titulo || !body.preco_promo || !body.link_afiliado) {
-    return erroJSON(
-      "Campos obrigatórios: titulo, preco_promo, link_afiliado.",
-      422
-    );
-  }
+  const parsed = createPromoInput.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json(
+    { erro: "Dados inválidos.", detalhes: parsed.error.flatten().fieldErrors }, { status: 422 }
+  );
+  const body = parsed.data;
 
   const supabase = createServiceRoleClient();
 
   // Calcula temperatura em paralelo com a inserção
-  const temperatura = await calcularTemperatura(body.titulo, body.preco_promo, body.preco_original);
+  const temperatura = await calcularTemperatura(body.titulo, body.preco_promo, body.preco_original ?? null);
+  const linkAfiliado = await transformarLinkAfiliado(body.link_afiliado);
 
   const { data, error } = await supabase
     .from("promos")
@@ -186,14 +181,17 @@ export async function POST(request: NextRequest) {
       descricao:      body.descricao ?? null,
       preco_original: body.preco_original ?? null,
       preco_promo:    body.preco_promo,
-      link_afiliado:  body.link_afiliado,
-      loja:           body.loja ?? "outros",
-      categoria:      body.categoria ?? detectarCategoria(body.titulo, body.descricao),
+      link_afiliado:  linkAfiliado,
+      link_afiliado_manual: body.link_afiliado_manual,
+      loja:           slugDaLoja(body.loja ?? body.link_afiliado),
+      categoria:      body.categoria ?? detectarCategoria(body.titulo, body.descricao ?? undefined),
       cupom:          body.cupom ?? null,
       imagem_url:     body.imagem_url ?? null,
       origem:         body.origem ?? "whatsapp_bot",
       expira_em:      body.expira_em ?? null,
       temperatura,
+      status: "ativo",
+      ativo: true,
     })
     .select()
     .single();

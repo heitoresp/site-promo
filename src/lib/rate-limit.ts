@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "node:crypto";
+import { createServiceRoleClient } from "@/lib/supabase/server";
 
 // ============================================================
 // Rate limiting simples (in-memory, janela fixa).
@@ -24,7 +26,23 @@ function limpar(agora: number) {
  * @param limite máximo de requests na janela
  * @param janelaMs tamanho da janela em ms
  */
-export function rateLimit(chave: string, limite: number, janelaMs: number): NextResponse | null {
+export async function rateLimit(chave: string, limite: number, janelaMs: number): Promise<NextResponse | null> {
+  const chaveHash = createHash("sha256").update(chave).digest("hex");
+  const escopo = chave.split(":", 1)[0] || "api";
+  const { data, error } = await createServiceRoleClient().rpc("consumir_rate_limit", {
+    p_chave_hash: chaveHash,
+    p_escopo: escopo,
+    p_limite: limite,
+    p_janela_segundos: Math.ceil(janelaMs / 1000),
+  });
+  if (!error && data?.[0]) {
+    if (data[0].permitido) return null;
+    return NextResponse.json(
+      { erro: "Muitas requisições. Tente novamente em instantes." },
+      { status: 429, headers: { "Retry-After": String(data[0].retry_after) } }
+    );
+  }
+  if (error) console.error("[rate-limit]", error.code);
   const agora = Date.now();
   limpar(agora);
 

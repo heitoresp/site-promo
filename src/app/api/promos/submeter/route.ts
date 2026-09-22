@@ -4,6 +4,8 @@ import { transformarLinkAfiliado, nomeDaLoja } from "@/lib/afiliados";
 import { calcularTemperatura } from "@/lib/temperatura";
 import { detectarCategoria } from "@/lib/categoria";
 import { rateLimit, idDoCliente } from "@/lib/rate-limit";
+import { createPromoInput } from "@/lib/validation";
+import { slugDaLoja } from "@/lib/lojas";
 
 export async function POST(req: NextRequest) {
   // Verifica autenticação
@@ -14,58 +16,41 @@ export async function POST(req: NextRequest) {
   }
 
   // Rate limit: máx 10 submissões por hora por usuário
-  const limite = rateLimit(`submeter:${idDoCliente(req, user.id)}`, 10, 3_600_000);
+  const limite = await rateLimit(`submeter:${idDoCliente(req, user.id)}`, 10, 3_600_000);
   if (limite) return limite;
 
-  const body = await req.json().catch(() => null);
-  if (!body) {
-    return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
-  }
-
-  const {
-    link,
-    titulo,
-    preco_promo,
-    preco_original,
-    cupom,
-    descricao,
-    imagem_url,
-    loja: lojaManual,
-    categoria: categoriaManual,
-    expira_em,
-  } = body;
-
-  if (!link || !titulo || !preco_promo) {
-    return NextResponse.json(
-      { error: "Link, título e preço são obrigatórios" },
-      { status: 400 }
-    );
-  }
+  const raw = await req.json().catch(() => null);
+  const parsed = createPromoInput.safeParse(raw ? { ...raw, link_afiliado: raw.link, origem: "manual" } : null);
+  if (!parsed.success) return NextResponse.json(
+    { error: "Dados inválidos", detalhes: parsed.error.flatten().fieldErrors }, { status: 422 }
+  );
+  const body = parsed.data;
+  const link = body.link_afiliado;
 
   // Transforma o link em link de afiliado
   const linkAfiliado = await transformarLinkAfiliado(link);
 
   // Detecta loja e categoria automaticamente se não informados
-  const loja      = lojaManual || nomeDaLoja(link);
-  const categoria = categoriaManual || detectarCategoria(titulo);
+  const loja      = slugDaLoja(body.loja ?? nomeDaLoja(link));
+  const categoria = body.categoria || detectarCategoria(body.titulo);
 
   // Calcula temperatura inicial
-  const temperatura = await calcularTemperatura(titulo, preco_promo, preco_original ?? null);
+  const temperatura = await calcularTemperatura(body.titulo, body.preco_promo, body.preco_original ?? null);
 
   const serviceClient = createServiceRoleClient();
   const { data, error } = await serviceClient
     .from("promos")
     .insert({
-      titulo:        titulo.trim().slice(0, 200),
-      descricao:     descricao?.trim().slice(0, 1000) ?? null,
-      preco_promo:   Number(preco_promo),
-      preco_original: preco_original ? Number(preco_original) : null,
+      titulo:        body.titulo,
+      descricao:     body.descricao,
+      preco_promo:   body.preco_promo,
+      preco_original: body.preco_original,
       link_afiliado: linkAfiliado,
       loja,
       categoria,
-      cupom:         cupom?.trim() || null,
-      imagem_url:    imagem_url || null,
-      expira_em:     expira_em || null,
+      cupom:         body.cupom,
+      imagem_url:    body.imagem_url,
+      expira_em:     body.expira_em,
       origem:        "manual",
       temperatura,
       status:        "pendente",   // Aguarda aprovação do admin
@@ -78,7 +63,7 @@ export async function POST(req: NextRequest) {
 
   if (error) {
     console.error("[Submeter promo]", error);
-    return NextResponse.json({ error: `DB: ${error.message}` }, { status: 500 });
+    return NextResponse.json({ error: "Não foi possível enviar a promoção" }, { status: 500 });
   }
 
   return NextResponse.json({ id: data.id, linkAfiliado }, { status: 201 });

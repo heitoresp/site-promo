@@ -13,6 +13,6 @@ export async function POST() {
     .eq("user_id", user.id)
     .eq("lida", false);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) { console.error("[notificacoes:ler]", error.code); return NextResponse.json({ error: "Erro ao atualizar notificações" }, { status: 500 }); }
   return NextResponse.json({ ok: true });
 }

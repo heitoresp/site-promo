@@ -37,17 +37,31 @@ export default function NotificacoesPage() {
   const { user, loading: authLoading } = useAuth();
   const [notifs, setNotifs] = useState<Notificacao[] | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const [proxima, setProxima] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
     if (!user) { setNotifs([]); return; }
     fetch("/api/notificacoes")
       .then((r) => r.json())
-      .then((d) => setNotifs(d.notificacoes ?? []))
+      .then((d) => { setNotifs(d.notificacoes ?? []); setProxima(d.proxima ?? null); })
       .catch(() => setNotifs([]));
     // marca como lidas ao abrir a página
     fetch("/api/notificacoes/ler", { method: "POST" }).catch(() => {});
   }, [user, authLoading]);
+
+  async function carregarMais() {
+    if (!proxima || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const r = await fetch(`/api/notificacoes?pagina=${proxima}`);
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      setNotifs((prev) => [...(prev ?? []), ...(d.notificacoes ?? [])]);
+      setProxima(d.proxima ?? null);
+    } finally { setLoadingMore(false); }
+  }
 
   return (
     <div className="min-h-screen">
@@ -110,6 +124,9 @@ export default function NotificacoesPage() {
                 <div key={n.id}>{card}</div>
               );
             })}
+            {proxima && <button onClick={carregarMais} disabled={loadingMore} className="btn-promo w-auto px-6 mx-auto mt-4">
+              {loadingMore ? "Carregando…" : "Carregar mais"}
+            </button>}
           </div>
         )}
       </main>

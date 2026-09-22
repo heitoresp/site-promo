@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 
-export function useAuth() {
+type AuthValue = ReturnType<typeof useAuthState>;
+const AuthContext = createContext<AuthValue | null>(null);
+
+function useAuthState() {
   const [user, setUser]     = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -54,5 +57,16 @@ export function useAuth() {
     setUser(null);
   }
 
-  return { user, loading, signInWithGoogle, signInWithEmail, signOut };
+  return useMemo(() => ({ user, loading, signInWithGoogle, signInWithEmail, signOut }), [user, loading]);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const value = useAuthState();
+  return createElement(AuthContext.Provider, { value }, children);
+}
+
+export function useAuth() {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth deve ser usado dentro de AuthProvider");
+  return value;
 }

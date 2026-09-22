@@ -204,8 +204,11 @@ function PriceChart({
   const span = pMax - pMin || pMax || 1; // evita linha achatada / divisão por zero
 
   const n = historico.length;
-  const xFor = (i: number) =>
-    padL + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW);
+  const tempos = historico.map((h) => new Date(h.registrado_em).getTime());
+  const primeiro = Math.min(...tempos);
+  const ultimo = Math.max(...tempos);
+  const intervalo = ultimo - primeiro || 1;
+  const xFor = (i: number) => padL + ((tempos[i] - primeiro) / intervalo) * innerW;
   const yFor = (p: number) => padT + innerH * (1 - (p - pMin) / span);
 
   const pts = historico.map((h, i) => ({
@@ -286,7 +289,7 @@ function PriceChart({
       {/* Eixo X: primeira e última data */}
       <div className="flex justify-between text-[11px] text-gray-600 px-1 mt-1">
         <span>{dataCurta(historico[0].registrado_em)}</span>
-        <span>Hoje</span>
+        <span>{dataCurta(historico[n - 1].registrado_em)}</span>
       </div>
     </div>
   );

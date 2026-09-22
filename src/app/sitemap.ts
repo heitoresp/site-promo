@@ -26,6 +26,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .select("id, atualizado_em")
       .eq("ativo", true)
       .eq("status", "ativo")
+      .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
       .order("criado_em", { ascending: false })
       .limit(5000),
   ]);

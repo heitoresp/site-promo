@@ -14,6 +14,10 @@ import { CAMPOS_CARD } from "@/lib/promo-campos";
 import { formatarPreco, formatarDesconto } from "@/lib/utils";
 import { labelTemperatura } from "@/lib/temperatura";
 import type { Metadata } from "next";
+import { serializeJsonLd } from "@/lib/security";
+import { Pagination } from "@/components/Pagination";
+
+const PAGE_SIZE = 24;
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -32,7 +36,6 @@ interface SearchParams {
 
 // Aplica a ordenação escolhida na query (default: mais recentes)
 function aplicarOrdem<T>(query: T, ordem?: string): T {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const q = query as any;
   switch (ordem) {
     case "quentes":
@@ -48,13 +51,16 @@ function aplicarOrdem<T>(query: T, ordem?: string): T {
   }
 }
 
-async function getPromos(params: SearchParams): Promise<Promo[]> {
+async function getPromos(params: SearchParams): Promise<{ promos: Promo[]; total: number; pagina: number }> {
   const supabase = createServiceRoleClient();
+  const pagina = /^\d+$/.test(params.pagina ?? "") ? Math.max(1, Number(params.pagina)) : 1;
+  const inicio = (pagina - 1) * PAGE_SIZE;
 
   let query = supabase
     .from("promos")
-    .select(CAMPOS_CARD)
+    .select(CAMPOS_CARD, { count: "exact" })
     .eq("ativo", true)
+    .eq("status", "ativo")
     .or("expira_em.is.null,expira_em.gt." + new Date().toISOString());
 
   if (params.categoria) query = query.eq("categoria", params.categoria);
@@ -73,8 +79,8 @@ async function getPromos(params: SearchParams): Promise<Promo[]> {
     ? query.order("cliques", { ascending: false })
     : aplicarOrdem(query, params.ordem);
 
-  const { data } = await query.limit(40);
-  return (data ?? []) as Promo[];
+  const { data, count } = await query.range(inicio, inicio + PAGE_SIZE - 1);
+  return { promos: (data ?? []) as Promo[], total: count ?? 0, pagina };
 }
 
 // Promo em destaque no hero: a mais quente do momento (temperatura + cliques)
@@ -84,6 +90,7 @@ async function getPromoDestaque(): Promise<Promo | null> {
     .from("promos")
     .select(CAMPOS_CARD)
     .eq("ativo", true)
+    .eq("status", "ativo")
     .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .not("temperatura", "is", null)
     .order("temperatura", { ascending: false })
@@ -106,12 +113,16 @@ async function getStats() {
   const { count: totalPromos } = await supabase
     .from("promos")
     .select("*", { count: "exact", head: true })
-    .eq("ativo", true);
+    .eq("ativo", true)
+    .eq("status", "ativo")
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString());
 
   const { count: promasHoje } = await supabase
     .from("promos")
     .select("*", { count: "exact", head: true })
     .eq("ativo", true)
+    .eq("status", "ativo")
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .gte("criado_em", new Date(Date.now() - 86400000).toISOString());
 
   return { totalPromos: totalPromos ?? 0, promasHoje: promasHoje ?? 0 };
@@ -138,12 +149,14 @@ export default async function HomePage({
   // Home "limpa" (sem filtro/ordenação): mostra o hero com a promo destaque
   const home = !temFiltro && !params.ordem && !params.pmin && !params.pmax;
 
-  const [promos, categorias, stats, destaque] = await Promise.all([
+  const [resultado, categorias, stats, destaque] = await Promise.all([
     getPromos(params),
     getCategorias(),
     getStats(),
     home ? getPromoDestaque() : Promise.resolve(null),
   ]);
+  const { promos, total, pagina } = resultado;
+  const totalPaginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // O destaque já aparece grande no hero — tira do grid pra não duplicar
   const promosGrid = destaque ? promos.filter((p) => p.id !== destaque.id) : promos;
@@ -168,7 +181,7 @@ export default async function HomePage({
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(itemList) }}
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6 relative z-10">
@@ -298,7 +311,7 @@ export default async function HomePage({
               <span className="text-brand-400">&quot;{params.busca}&quot;</span>
             </h2>
             <p className="text-sm text-gray-500 mt-0.5">
-              {promos.length} resultado{promos.length !== 1 ? "s" : ""} encontrado{promos.length !== 1 ? "s" : ""}
+              {total} resultado{total !== 1 ? "s" : ""} encontrado{total !== 1 ? "s" : ""}
             </p>
           </div>
         )}
@@ -317,6 +330,7 @@ export default async function HomePage({
         <Suspense fallback={<GridSkeleton />}>
           <PromoFeedRealtime promosIniciais={promosGrid} categoria={params.categoria} />
         </Suspense>
+        <Pagination atual={pagina} total={totalPaginas} params={{ ...params }} />
 
       </main>
 

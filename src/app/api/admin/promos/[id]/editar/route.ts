@@ -1,28 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/server";
 import { transformarLinkAfiliado } from "@/lib/afiliados";
 
-function isAdmin(email: string | undefined): boolean {
-  if (!email) return false;
-  const admins = (process.env.ADMIN_EMAILS ?? "")
-    .split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-  return admins.includes(email.toLowerCase());
-}
+import { requireAdmin } from "@/lib/admin";
+import { editPromoInput, uuid } from "@/lib/validation";
+import { slugDaLoja } from "@/lib/lojas";
+import type { Database } from "@/types/database.generated";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params;
+  const auth = await requireAdmin();
+  if (auth.response) return auth.response;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+  const id = parsedId.data;
+  const parsed = editPromoInput.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Dados inválidos", detalhes: parsed.error.flatten().fieldErrors }, { status: 422 });
+  const body = parsed.data;
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!isAdmin(user?.email)) {
-    return NextResponse.json({ error: "Não autorizado" }, { status: 403 });
+  if (body.preco_promo !== undefined || body.preco_original !== undefined) {
+    const { data: atual, error: leituraError } = await createServiceRoleClient()
+      .from("promos").select("preco_promo, preco_original").eq("id", id).maybeSingle();
+    if (leituraError || !atual) return NextResponse.json({ error: "Promo não encontrada" }, { status: 404 });
+    const promocional = body.preco_promo ?? Number(atual.preco_promo);
+    const original = body.preco_original !== undefined ? body.preco_original : atual.preco_original;
+    if (original != null && Number(original) < promocional) {
+      return NextResponse.json({ error: "Preço original não pode ser menor que o promocional" }, { status: 422 });
+    }
   }
-
-  const body = await req.json().catch(() => null);
-  if (!body) return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
 
   const {
     titulo, descricao, preco_promo, preco_original,
@@ -30,18 +37,18 @@ export async function PATCH(
     link_afiliado_manual,
   } = body;
 
-  const update: Record<string, unknown> = {};
+  const update: Database["public"]["Tables"]["promos"]["Update"] = {};
   if (titulo       !== undefined) update.titulo        = String(titulo).trim().slice(0, 200);
   if (descricao    !== undefined) update.descricao     = descricao ? String(descricao).trim().slice(0, 1000) : null;
   if (preco_promo  !== undefined) update.preco_promo   = Number(preco_promo);
   if (preco_original !== undefined) update.preco_original = preco_original ? Number(preco_original) : null;
   if (cupom        !== undefined) update.cupom         = cupom ? String(cupom).trim() : null;
   if (imagem_url   !== undefined) update.imagem_url    = imagem_url || null;
-  if (loja         !== undefined) update.loja          = loja || null;
+  if (loja         !== undefined) update.loja          = slugDaLoja(loja);
   if (categoria    !== undefined) update.categoria     = categoria || null;
   if (link_afiliado !== undefined) {
     // Re-transforma em link de afiliado ao editar (idempotente: se já tem a tag, mantém)
-    update.link_afiliado = link_afiliado ? await transformarLinkAfiliado(link_afiliado) : null;
+    update.link_afiliado = await transformarLinkAfiliado(link_afiliado);
   }
   if (expira_em    !== undefined) update.expira_em     = expira_em || null;
   if (link_afiliado_manual !== undefined) update.link_afiliado_manual = link_afiliado_manual?.trim() || null;

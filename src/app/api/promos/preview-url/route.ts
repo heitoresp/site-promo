@@ -3,40 +3,11 @@ import { nomeDaLoja } from "@/lib/afiliados";
 import { parsePreco, extrairPrecosJsonLd, extrairPrecosMeta } from "@/lib/extrair-preco";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit, idDoCliente } from "@/lib/rate-limit";
+import { fetchPublicHtml, publicUrl } from "@/lib/safe-fetch";
 
 // Anti-SSRF: só permite buscar URLs http(s) PÚBLICAS. Bloqueia localhost,
 // IPs privados/loopback e link-local — senão o endpoint vira um proxy pra
 // escanear a rede interna do servidor.
-function urlPublicaSegura(raw: string): boolean {
-  let u: URL;
-  try { u = new URL(raw); } catch { return false; }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-
-  const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) return false;
-
-  // IPv6 loopback/local
-  if (host === "::1" || host.startsWith("fe80") || host.startsWith("fc") || host.startsWith("fd")) return false;
-
-  // IPv4 privado / loopback / link-local / metadata cloud
-  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 10) return false;
-    if (a === 127) return false;
-    if (a === 0) return false;
-    if (a === 169 && b === 254) return false;        // link-local + metadata (169.254.169.254)
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-  }
-  return true;
-}
-
-const USER_AGENTS = [
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
-];
-
 const NOMES_SITE = new Set([
   "mercado libre", "mercadolivre", "mercado livre",
   "amazon", "amazon.com.br", "shopee",
@@ -272,7 +243,6 @@ async function extrairMercadoLivre(url: string, html: string): Promise<{
           signal: AbortSignal.timeout(5000),
         });
         if (r.ok) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const d = await r.json() as any;
           const pic = d?.pictures?.[0]?.secure_url ?? d?.pictures?.[0]?.url;
           if (pic) imagem = pic;
@@ -296,14 +266,16 @@ export async function GET(req: NextRequest) {
   }
 
   // Rate limit: máx 30 previews por minuto por usuário (evita abuso/scan)
-  const limite = rateLimit(`preview:${idDoCliente(req, user.id)}`, 30, 60_000);
+  const limite = await rateLimit(`preview:${idDoCliente(req, user.id)}`, 30, 60_000);
   if (limite) return limite;
 
   const url = req.nextUrl.searchParams.get("url");
   if (!url) return NextResponse.json({ error: "URL obrigatória" }, { status: 400 });
 
   // Anti-SSRF: bloqueia URLs internas/privadas
-  if (!urlPublicaSegura(url)) {
+  try {
+    publicUrl(url);
+  } catch {
     return NextResponse.json({ error: "URL não permitida" }, { status: 400 });
   }
 
@@ -314,23 +286,14 @@ export async function GET(req: NextRequest) {
   const vazio = { titulo: null, imagem: null, descricao: null, loja, preco: null, preco_referencia: null };
 
   try {
-    const userAgent = USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": userAgent,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!res.ok) return NextResponse.json(vazio);
-    const html = await res.text();
+    const fetched = await fetchPublicHtml(url, { timeoutMs: 10_000, maxBytes: 2_000_000 });
+    const html = fetched.html;
+    const finalUrl = fetched.url;
+    hostname = new URL(finalUrl).hostname;
 
     // Tenta cada estratégia em ordem de confiabilidade
-    const ml        = await extrairMercadoLivre(url, html);
-    const shopee    = extrairShopee(url, html);
+    const ml        = await extrairMercadoLivre(finalUrl, html);
+    const shopee    = extrairShopee(finalUrl, html);
     const amz       = extrairAmazon(html, hostname);
     const jsonLd    = extrairJsonLd(html);
     const itemprop  = extrairItemprop(html);

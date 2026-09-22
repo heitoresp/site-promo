@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useState } from "react";
 
 interface PromoImageProps {
   src: string | null;
@@ -11,19 +12,19 @@ interface PromoImageProps {
   className?: string;
 }
 
-export function PromoImage({ src, alt, loja, fill = true, sizes, className }: PromoImageProps) {
-  const fallback = `https://placehold.co/400x300/16161f/f97316?text=${encodeURIComponent(loja)}`;
+export function PromoImage({ src, alt, fill = true, sizes, className }: PromoImageProps) {
+  const fallback = "/promo-placeholder.svg";
+  const [url, setUrl] = useState(src ?? fallback);
 
   return (
     <Image
-      src={src ?? fallback}
+      src={url}
+      unoptimized={/^https?:\/\//i.test(url)}
       alt={alt}
       fill={fill}
       sizes={sizes}
       className={className}
-      onError={(e) => {
-        (e.target as HTMLImageElement).src = fallback;
-      }}
+      onError={() => setUrl(fallback)}
     />
   );
 }

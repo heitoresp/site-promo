@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { serializeJsonLd } from "@/lib/security";
 import Image from "next/image";
 import Link from "next/link";
 import { createServiceRoleClient } from "@/lib/supabase/server";
@@ -8,7 +9,7 @@ import type { Promo } from "@/types/promo";
 import {
   formatarPreco, formatarDesconto, tempoRelativo, isNova, urlWhatsApp
 } from "@/lib/utils";
-import { ArrowLeft, Flame, Sparkles, ShoppingBag, Clock } from "lucide-react";
+import { ArrowLeft, Flame, Sparkles, Clock } from "lucide-react";
 import { PegarPromoButton, CupomButton, ShareButton } from "./PromoPageClient";
 import { ReportButton } from "@/components/ReportButton";
 import { ComentariosSection } from "@/components/ComentariosSection";
@@ -16,6 +17,8 @@ import { VotoBar } from "@/components/VotoBar";
 import { PriceHistory } from "@/components/PriceHistory";
 import { NivelBadge } from "@/components/NivelBadge";
 import { FavoritarButton } from "@/components/FavoritarButton";
+import { PromoImage } from "@/components/PromoImage";
+import { Footer } from "@/components/Footer";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -28,6 +31,8 @@ async function getPromo(id: string): Promise<Promo | null> {
     .select("*")
     .eq("id", id)
     .eq("ativo", true)
+    .eq("status", "ativo")
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .single();
   return data as Promo | null;
 }
@@ -43,18 +48,6 @@ async function getAutor(userId: string | null): Promise<Autor | null> {
     .eq("user_id", userId)
     .maybeSingle();
   return (data as Autor) ?? null;
-}
-
-// Votos da promo — usados no aggregateRating do JSON-LD (só se houver votos)
-async function getVotos(promoId: string): Promise<{ quente: number; frio: number }> {
-  const supabase = createServiceRoleClient();
-  const { data } = await supabase.from("votos").select("tipo").eq("promo_id", promoId);
-  const c = { quente: 0, frio: 0 };
-  for (const v of data ?? []) {
-    if (v.tipo === "quente") c.quente++;
-    else if (v.tipo === "frio") c.frio++;
-  }
-  return c;
 }
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://apenaspromo.com.br";
@@ -87,18 +80,15 @@ export default async function PromoPage({ params }: PageProps) {
 
   if (!promo) notFound();
 
-  const [autor, votos] = await Promise.all([
-    getAutor(promo.enviado_por ?? null),
-    getVotos(promo.id),
-  ]);
+  const autor = await getAutor(promo.enviado_por ?? null);
   const nova = isNova(promo.criado_em);
 
-  // Validade da oferta = expiração, ou +30 dias por padrão
-  const priceValidUntil = (
-    promo.expira_em ? new Date(promo.expira_em) : new Date(Date.now() + 30 * 86400000)
-  ).toISOString().split("T")[0];
-
-  const totalVotos = votos.quente + votos.frio;
+  const offer: Record<string, unknown> = {
+    "@type": "Offer", price: promo.preco_promo, priceCurrency: "BRL",
+    url: `${APP_URL}/promo/${promo.id}`,
+    seller: { "@type": "Organization", name: promo.loja },
+  };
+  if (promo.expira_em) offer.priceValidUntil = new Date(promo.expira_em).toISOString().split("T")[0];
 
   // Schema.org Product — rico, para o rich result do Google
   const schema: Record<string, unknown> = {
@@ -109,30 +99,9 @@ export default async function PromoPage({ params }: PageProps) {
       promo.descricao ??
       `${promo.titulo} por ${formatarPreco(promo.preco_promo)} na ${promo.loja}.`,
     image: promo.imagem_url ? [promo.imagem_url] : undefined,
-    brand: { "@type": "Brand", name: promo.loja },
     sku: promo.id,
-    offers: {
-      "@type": "Offer",
-      price: promo.preco_promo,
-      priceCurrency: "BRL",
-      priceValidUntil,
-      availability: "https://schema.org/InStock",
-      url: `${APP_URL}/promo/${promo.id}`,
-      seller: { "@type": "Organization", name: promo.loja },
-    },
+    offers: offer,
   };
-
-  // aggregateRating só quando há votos reais (evita penalização do Google)
-  if (totalVotos > 0) {
-    const ratingValue = Math.round((votos.quente / totalVotos) * 4 + 1); // 1–5
-    schema.aggregateRating = {
-      "@type": "AggregateRating",
-      ratingValue,
-      bestRating: 5,
-      worstRating: 1,
-      ratingCount: totalVotos,
-    };
-  }
 
   // Breadcrumb: Início › Categoria › Promo
   const breadcrumb = {
@@ -151,11 +120,11 @@ export default async function PromoPage({ params }: PageProps) {
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumb) }}
       />
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 relative z-10">
@@ -172,19 +141,8 @@ export default async function PromoPage({ params }: PageProps) {
           {/* Imagem */}
           <div className="relative">
             <div className="aspect-square rounded-2xl overflow-hidden border border-white/5 bg-black/30">
-              {promo.imagem_url ? (
-                <Image
-                  src={promo.imagem_url}
-                  alt={promo.titulo}
-                  fill
-                  className="object-contain"
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-600">
-                  <ShoppingBag size={64} />
-                </div>
-              )}
+              <PromoImage src={promo.imagem_url} alt={promo.titulo} loja={promo.loja}
+                className="object-contain" sizes="(max-width: 768px) 100vw, 50vw" />
             </div>
 
             {/* Badges */}
@@ -327,6 +285,7 @@ export default async function PromoPage({ params }: PageProps) {
           <ComentariosSection promoId={promo.id} />
         </div>
       </main>
+      <Footer />
     </div>
   );
 }

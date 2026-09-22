@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { rateLimit, idDoCliente } from "@/lib/rate-limit";
+import { uuid } from "@/lib/validation";
+import { z } from "zod";
 
 // GET /api/promos/[id]/comentarios — lista comentários ativos
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: promoId } = await params;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ erro: "ID inválido." }, { status: 400 });
+  const promoId = parsedId.data;
   const supabase = createServiceRoleClient();
 
   const { data, error } = await supabase
@@ -29,7 +33,7 @@ export async function GET(
       .from("perfis")
       .select("user_id, xp_total")
       .in("user_id", ids);
-    for (const p of perfis ?? []) xpPorUser[p.user_id] = p.xp_total;
+    for (const p of perfis ?? []) xpPorUser[p.user_id] = p.xp_total ?? 0;
   }
 
   const comentarios = (data ?? []).map((c) => ({
@@ -45,7 +49,9 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: promoId } = await params;
+  const parsedId = uuid.safeParse((await params).id);
+  if (!parsedId.success) return NextResponse.json({ erro: "ID inválido." }, { status: 400 });
+  const promoId = parsedId.data;
 
   // Verifica autenticação
   const supabaseUser = await createClient();
@@ -56,18 +62,12 @@ export async function POST(
   }
 
   // Rate limit: máx 5 comentários por minuto por usuário
-  const limite = rateLimit(`comentar:${idDoCliente(req, user.id)}`, 5, 60_000);
+  const limite = await rateLimit(`comentar:${idDoCliente(req, user.id)}`, 5, 60_000);
   if (limite) return limite;
 
-  const { conteudo } = await req.json();
-
-  if (!conteudo || typeof conteudo !== "string" || conteudo.trim().length === 0) {
-    return NextResponse.json({ erro: "Comentário vazio." }, { status: 400 });
-  }
-
-  if (conteudo.trim().length > 500) {
-    return NextResponse.json({ erro: "Comentário muito longo (máx 500 chars)." }, { status: 400 });
-  }
+  const parsed = z.object({ conteudo: z.string().trim().min(1).max(500) }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ erro: "Comentário deve ter entre 1 e 500 caracteres." }, { status: 400 });
+  const conteudo = parsed.data.conteudo;
 
   const nomeUsuario =
     (user.user_metadata?.full_name as string | undefined) ||
@@ -83,7 +83,7 @@ export async function POST(
       user_id:     user.id,
       user_nome:   nomeUsuario,
       user_avatar: (user.user_metadata?.avatar_url as string | undefined) ?? null,
-      conteudo:    conteudo.trim(),
+      conteudo,
     })
     .select("id, user_id, user_nome, user_avatar, conteudo, criado_em")
     .single();

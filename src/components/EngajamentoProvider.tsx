@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { useAuth } from "@/hooks/useAuth";
 
 export interface Engajamento {
   quente: number;
@@ -19,6 +20,7 @@ const EngajamentoContext = createContext<Ctx | null>(null);
 
 // Provider do feed: junta os IDs dos cards visíveis e faz UM fetch em lote.
 export function EngajamentoProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [dados, setDados] = useState<Record<string, Engajamento>>({});
   const [pronto, setPronto] = useState(false);
   const pendentes = useRef<Set<string>>(new Set());
@@ -52,6 +54,10 @@ export function EngajamentoProvider({ children }: { children: React.ReactNode })
   }, [buscar, dados]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    setDados({});
+    setPronto(false);
+  }, [user?.id]);
 
   const get = useCallback((promoId: string) => dados[promoId], [dados]);
 

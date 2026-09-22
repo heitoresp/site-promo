@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { uuid } from "@/lib/validation";
+import { rateLimit, idDoCliente } from "@/lib/rate-limit";
 
 // GET /api/alertas — palavras-chave do usuário
 export async function GET() {
@@ -21,12 +24,14 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Faça login" }, { status: 401 });
+  const limite = await rateLimit(`alerta:${idDoCliente(req, user.id)}`, 20, 60_000);
+  if (limite) return limite;
 
-  const body = await req.json().catch(() => null);
-  const termo = String(body?.termo ?? "").trim().slice(0, 60);
-  if (termo.length < 2) {
+  const parsed = z.object({ termo: z.string().trim().min(2).max(60) }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
     return NextResponse.json({ error: "Digite ao menos 2 letras" }, { status: 400 });
   }
+  const termo = parsed.data.termo;
 
   const { data, error } = await createServiceRoleClient()
     .from("alertas_keyword")
@@ -34,7 +39,11 @@ export async function POST(req: NextRequest) {
     .select("id, termo, criado_em")
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error?.code === "23505") return NextResponse.json({ error: "Esse alerta já existe" }, { status: 409 });
+  if (error) {
+    console.error("[alertas]", error.code);
+    return NextResponse.json({ error: error.code === "P0001" ? "Limite de 20 alertas atingido" : "Erro ao criar alerta" }, { status: 500 });
+  }
   return NextResponse.json({ alerta: data }, { status: 201 });
 }
 
@@ -44,8 +53,9 @@ export async function DELETE(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Faça login" }, { status: 401 });
 
-  const id = req.nextUrl.searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "id obrigatório" }, { status: 400 });
+  const parsedId = uuid.safeParse(req.nextUrl.searchParams.get("id"));
+  if (!parsedId.success) return NextResponse.json({ error: "id inválido" }, { status: 400 });
+  const id = parsedId.data;
 
   const { error } = await createServiceRoleClient()
     .from("alertas_keyword")
@@ -53,6 +63,6 @@ export async function DELETE(req: NextRequest) {
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) { console.error("[alertas:delete]", error.code); return NextResponse.json({ error: "Erro ao remover alerta" }, { status: 500 }); }
   return NextResponse.json({ ok: true });
 }

@@ -80,7 +80,7 @@ export function VotoBar({ promoId, compact = false, onTemperatura }: VotoBarProp
       const res = await fetch(`/api/promos/${promoId}/votar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tipo }),
+        body: JSON.stringify({ tipo: votoAnterior === tipo ? null : tipo }),
       });
       if (!res.ok) throw new Error();
       const data = await res.json();

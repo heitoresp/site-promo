@@ -34,7 +34,7 @@ export function Sino() {
   const carregar = useCallback(async () => {
     if (!user) return;
     try {
-      const r = await fetch("/api/notificacoes");
+      const r = await fetch("/api/notificacoes?limite=12");
       const d = await r.json();
       setNotifs(d.notificacoes ?? []);
       setNaoLidas(d.nao_lidas ?? 0);

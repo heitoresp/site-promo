@@ -18,6 +18,9 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     .from("promos")
     .select("titulo, preco_promo, preco_original, desconto_pct, loja, imagem_url")
     .eq("id", id)
+    .eq("ativo", true)
+    .eq("status", "ativo")
+    .or("expira_em.is.null,expira_em.gt." + new Date().toISOString())
     .maybeSingle();
 
   const titulo = promo?.titulo ?? "Promoção imperdível";

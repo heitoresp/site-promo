@@ -4,32 +4,12 @@ import { useState } from "react";
 import { ExternalLink, Copy, Tag, Share2 } from "lucide-react";
 
 // ---- Botão "Pegar Promo" com contagem de cliques ----
-export function PegarPromoButton({ promoId, link }: { promoId: string; link: string }) {
-  const [loading, setLoading] = useState(false);
-
-  async function handleClick() {
-    setLoading(true);
-    try {
-      await fetch(`/api/promos/${promoId}/click`, { method: "PATCH" });
-    } catch {
-      // ignora erro silencioso
-    } finally {
-      setLoading(false);
-    }
-    window.open(link, "_blank", "noopener,noreferrer");
-  }
-
+export function PegarPromoButton({ promoId }: { promoId: string; link: string }) {
   return (
-    <button onClick={handleClick} disabled={loading} className="btn-promo">
-      {loading ? (
-        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-      ) : (
-        <>
-          <ExternalLink size={16} />
-          Pegar Promo Agora
-        </>
-      )}
-    </button>
+    <a href={`/api/promos/${promoId}/click`} target="_blank" rel="noopener noreferrer" className="btn-promo">
+      <ExternalLink size={16} />
+      Pegar Promo Agora
+    </a>
   );
 }
 

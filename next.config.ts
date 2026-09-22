@@ -1,16 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  turbopack: { root: process.cwd() },
   // Não expõe "X-Powered-By: Next.js" (não entrega o stack pra quem busca exploit)
   poweredByHeader: false,
   typescript: {
     // Erros de tipo agora QUEBRAM o build (deploy não sobe bug silencioso).
     ignoreBuildErrors: false,
-  },
-  eslint: {
-    // ESLint segue fora do build (evita travar deploy por regra de estilo);
-    // rodar `npm run lint` no CI quando quiser endurecer.
-    ignoreDuringBuilds: true,
   },
   images: {
     remotePatterns: [

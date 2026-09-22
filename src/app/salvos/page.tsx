@@ -13,6 +13,8 @@ export default function SalvosPage() {
   const { user, loading: authLoading } = useAuth();
   const [promos, setPromos] = useState<Promo[] | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const [proxima, setProxima] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -20,9 +22,21 @@ export default function SalvosPage() {
 
     fetch("/api/usuarios/me/salvos")
       .then((r) => r.json())
-      .then((d) => setPromos(d.promos ?? []))
+      .then((d) => { setPromos(d.promos ?? []); setProxima(d.proxima ?? null); })
       .catch(() => setPromos([]));
   }, [user, authLoading]);
+
+  async function carregarMais() {
+    if (!proxima || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const r = await fetch(`/api/usuarios/me/salvos?pagina=${proxima}`);
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      setPromos((prev) => [...(prev ?? []), ...(d.promos ?? [])]);
+      setProxima(d.proxima ?? null);
+    } finally { setLoadingMore(false); }
+  }
 
   return (
     <div className="min-h-screen">
@@ -73,8 +87,13 @@ export default function SalvosPage() {
           </div>
         ) : (
           // Grid
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {promos.map((p) => <PromoCard key={p.id} promo={p} />)}
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {promos.map((p) => <PromoCard key={p.id} promo={p} />)}
+            </div>
+            {proxima && <button onClick={carregarMais} disabled={loadingMore} className="btn-promo w-auto px-6 mx-auto">
+              {loadingMore ? "Carregando…" : "Carregar mais"}
+            </button>}
           </div>
         )}
       </main>
