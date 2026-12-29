@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Sora } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { AuthProvider } from "@/hooks/useAuth";
 
@@ -54,6 +55,7 @@ export default function RootLayout({
     <html lang="pt-BR" className={`${inter.variable} ${sora.variable} dark`}>
       <body className="ambient-glow bg-grid min-h-screen antialiased">
         <AuthProvider>{children}</AuthProvider>
+        <Analytics />
       </body>
     </html>
   );
